@@ -53,6 +53,7 @@ struct InstallReport {
     let appName: String
     let bundleIdentifier: String?
     let installed: Bool
+    var exportedIPAURL: URL? = nil
     let message: String
 }
 

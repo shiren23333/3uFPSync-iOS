@@ -8,6 +8,7 @@ enum AppTab: Hashable {
 
 struct ContentView: View {
     @StateObject private var model = InstallViewModel()
+    @StateObject private var updates = UpdateManager()
     @State private var selectedTab: AppTab = .install
     @AppStorage("appLanguage") private var appLanguage = "system"
     @State private var languageRefresh = 0
@@ -23,6 +24,7 @@ struct ContentView: View {
                 .tag(AppTab.settings)
         }
         .tint(Theme.accent)
+        .environmentObject(updates)
         .id("\(appLanguage)-\(languageRefresh)")
         .environment(\.locale, L10n.locale)
         .environment(\.layoutDirection, L10n.isRTL ? .rightToLeft : .leftToRight)
@@ -37,6 +39,7 @@ struct ContentView: View {
             if phase == .active {
                 languageRefresh += 1
                 model.reloadImportedIPAs()
+                updates.check()
             }
         }
         .sensoryFeedback(.selection, trigger: model.loopback.isOn)
@@ -59,6 +62,7 @@ struct InstallView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    UpdateBanner()
                     statusCard
                     if model.wireless.isRunning && !model.isInstalling {
                         pairingCodeCard
@@ -773,6 +777,16 @@ struct InstallView: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+                if let exported = report.exportedIPAURL {
+                    ShareLink(item: exported) {
+                        Label("导出处理后 IPA", systemImage: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    Text("已保存到「文件」App 的 ExportedIPA 文件夹")
+                        .font(.rowCaption)
+                        .foregroundStyle(.secondary)
+                }
                 PrimaryActionButton(title: L("再来一次"), systemImage: "arrow.clockwise") {
                     model.retryLastInstall()
                 }

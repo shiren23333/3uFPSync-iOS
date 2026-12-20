@@ -29,6 +29,7 @@ extension InstallEngine {
         var stage: InstallStage = .prepare
         var bundleID: String?
         var appName = source.displayName
+        var exportedIPAURL: URL? = nil
 
         func log(_ line: String) { onEvent(.log(line)) }
         func stageEvent(_ next: InstallStage, _ message: String) {
@@ -203,6 +204,7 @@ extension InstallEngine {
                                                              log: log)
                 ipaToInstall = output
                 appName = result.displayName ?? source.displayName
+                exportedIPAURL = Self.exportPersonalizedIPA(output, appName: appName, log: log)
                 bundleID = result.bundleIdentifier
                 log(String(format: L("IPA 处理完成：SINF 修改 %d 个，跳过 %d 个（共 %d 个）"), Int(result.modifiedSINFs), Int(result.skippedSINFs), Int(result.totalSINFs)))
                 onEvent(.progress(1.0))
@@ -282,6 +284,7 @@ extension InstallEngine {
             stageEvent(.finished, skipped ? L("已安装") : L("安装完成"))
             onEvent(.finished(InstallReport(appName: appName, bundleIdentifier: bundleID,
                                             installed: true,
+                                            exportedIPAURL: exportedIPAURL,
                                             message: skipped
                                                 ? String(format: L("%@ 已安装，已跳过重复安装"), appName)
                                                 : String(format: L("%@ 已安装"), appName))))
@@ -658,6 +661,29 @@ extension InstallEngine {
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 body($0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
+        }
+    }
+
+    /// 把处理后的 IPA 复制到 Documents/ExportedIPA 保留，供导出/分享。
+    /// 失败只记日志，不中断安装。
+    private static func exportPersonalizedIPA(_ source: URL, appName: String,
+                                              log: (String) -> Void) -> URL? {
+        let illegal = CharacterSet(charactersIn: "/\\:*?\"<>|")
+        var safeName = appName.components(separatedBy: illegal).joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if safeName.isEmpty { safeName = "app" }
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ExportedIPA", isDirectory: true)
+        let dest = dir.appendingPathComponent("\(safeName)-personalized.ipa")
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.copyItem(at: source, to: dest)
+            log("处理后 IPA 已保存：Documents/ExportedIPA/\(dest.lastPathComponent)")
+            return dest
+        } catch {
+            log("保存处理后 IPA 失败：\(error.localizedDescription)")
+            return nil
         }
     }
 }

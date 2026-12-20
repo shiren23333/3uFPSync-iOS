@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @ObservedObject var model: InstallViewModel
+    @EnvironmentObject private var updates: UpdateManager
     @Binding var selectedTab: AppTab
     @AppStorage("peerIP") private var peerIP = "10.7.0.1"
     @AppStorage("lockdownPort") private var lockdownPort = "62078"
@@ -16,6 +17,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 aboutSection
+                updateSection
                 languageSection
                 credentialSection
                 pairingSection
@@ -380,6 +382,50 @@ struct SettingsView: View {
 
     private var logSubtitle: String {
         model.logLines.isEmpty ? L("暂无日志") : String(format: L("%d 行 · 查看、复制或导出 txt"), model.logLines.count)
+    }
+
+    private var updateSection: some View {
+        Section {
+            LabeledContent("当前版本") {
+                Text(updates.currentVersion)
+                    .foregroundStyle(.secondary)
+            }
+            if let info = updates.available {
+                LabeledContent("最新版本") {
+                    Text(info.version)
+                        .foregroundStyle(.primary)
+                }
+                if let progress = updates.downloadProgress {
+                    ProgressView(value: progress)
+                } else if let downloaded = updates.downloadedURL {
+                    ShareLink(item: downloaded) {
+                        Label("导出更新包", systemImage: "square.and.arrow.up")
+                    }
+                } else {
+                    Button {
+                        updates.downloadUpdate()
+                    } label: {
+                        Label("下载更新", systemImage: "arrow.down.to.line")
+                    }
+                }
+            }
+            Button {
+                updates.check(manual: true)
+            } label: {
+                Label(updates.isChecking ? "正在检查…" : "检查更新",
+                      systemImage: "arrow.triangle.2.circlepath")
+            }
+            .disabled(updates.isChecking)
+            if let status = updates.statusText {
+                Text(status)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("线上更新")
+        } footer: {
+            Text("更新包为未签名 IPA，下载到「文件」App 的 Updates 文件夹，签名后安装。")
+        }
     }
 
     private var aboutSection: some View {
