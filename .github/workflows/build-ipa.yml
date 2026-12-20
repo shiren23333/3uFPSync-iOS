@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: xcode-27
@@ -59,7 +59,10 @@ jobs:
       - name: Build unsigned app
         run: |
           set -e
+          echo "VERSION=1.0.5.${{ github.run_number }}" >> "$GITHUB_ENV"
           xcodebuild \
+            MARKETING_VERSION="1.0.5.${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="$((1000 + ${{ github.run_number }}))" \
             -project FPSync.xcodeproj \
             -scheme FPSync \
             -configuration Release \
@@ -78,7 +81,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
-          IPA="FPSync-unsigned.ipa"
+          IPA="3uFPSync-iOS-${VERSION}-unsigned.ipa"
           rm -rf Payload "$IPA"
           mkdir Payload
           cp -R "$APP" Payload/
@@ -91,8 +94,39 @@ jobs:
           echo "When re-signing, inject:"
           echo "  app              : Support/FPSync.entitlements"
           echo "  FPSyncTunnel.appex: Support/FPSyncTunnel.entitlements"
+      - name: Generate update manifest
+        run: |
+          set -e
+          IPA="3uFPSync-iOS-${VERSION}-unsigned.ipa"
+          SIZE=$(stat -f%z "$IPA")
+          SHA=$(shasum -a 256 "$IPA" | awk '{print $1}')
+          cat > update.json <<EOF
+          {
+            "version": "${VERSION}",
+            "build": $((1000 + ${{ github.run_number }})),
+            "tag": "v${VERSION}",
+            "ipa_url": "https://github.com/${{ github.repository }}/releases/download/v${VERSION}/${IPA}",
+            "size": ${SIZE},
+            "sha256": "${SHA}",
+            "notes": "导出处理后 IPA + 线上更新检查/推送/下载。未签名包，签名后安装。"
+          }
+          EOF
+          cat update.json
       - uses: actions/upload-artifact@v4
         with:
           name: FPSync-ipa
-          path: FPSync-unsigned.ipa
+          path: |
+            3uFPSync-iOS-*-unsigned.ipa
+            update.json
           retention-days: 14
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          IPA="3uFPSync-iOS-${VERSION}-unsigned.ipa"
+          gh release create "v${VERSION}" "$IPA" update.json \
+            --repo "${{ github.repository }}" \
+            --title "3uFPSync-iOS ${VERSION}" \
+            --notes "用户版：导出处理后 IPA（Documents/ExportedIPA + 分享导出）、线上更新检查/本地通知推送/下载未签名包到 Documents/Updates。未签名，签名时注入 Support/FPSync.entitlements 与 Support/FPSyncTunnel.entitlements。" \
+          || gh release upload "v${VERSION}" "$IPA" update.json --repo "${{ github.repository }}" --clobber
